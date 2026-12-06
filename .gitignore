@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+data/*.db
+data/*.db-*
+projects/
+*.log
+.DS_Store
+Thumbs.db
