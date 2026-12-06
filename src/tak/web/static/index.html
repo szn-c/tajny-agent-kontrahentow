@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TAK – Tajny Agent Kontrahentów</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="logo-mark">TAK</div>
+      <div>
+        <div class="brand-title">Tajny Agent Kontrahentów</div>
+        <div class="brand-sub">Baza podwykonawców • Weryfikacja KRS/VAT • Rdzeń RFQ</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <label class="project-picker">
+        <span>Aktywny projekt:</span>
+        <select id="activeProjectSelect"></select>
+      </label>
+      <span id="projectModeBadge" class="badge badge-neutral">Brak projektu</span>
+      <button id="btnQuickNewProject" class="btn btn-secondary btn-sm">+ Nowy projekt</button>
+      <button id="btnShutdown" class="btn btn-ghost btn-sm" title="Zamknij serwer aplikacji">Zamknij</button>
+    </div>
+  </header>
+
+  <nav class="tabs-bar">
+    <button class="tab-btn active" data-tab="contractors">1. Kontrahenci i Wyszukiwarka</button>
+    <button class="tab-btn" data-tab="audit">2. Audyt RFQ i Rejestr .xlsx</button>
+    <button class="tab-btn" data-tab="projects">3. Projekty i Szablony .docx</button>
+    <button class="tab-btn hidden" id="tabBtnNda" data-tab="nda">4. Zwrotki NDA i Reprezentacja</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: CONTRACTORS -->
+    <section id="tab-contractors" class="tab-panel active">
+      <div class="toolbar">
+        <div class="filters-row">
+          <input id="filterQuery" type="search" placeholder="Szukaj firmy, NIP, KRS, miasta, technologii (np. żelbet, płyta)..." />
+          <select id="filterTrade"><option value="">Wszystkie branże</option></select>
+          <input id="filterVoivodeship" type="text" placeholder="Województwo..." />
+          <select id="filterRating">
+            <option value="0">Ocena: wszystkie</option>
+            <option value="3">Ocena ≥ 3 ★</option>
+            <option value="4">Ocena ≥ 4 ★</option>
+            <option value="5">Tylko 5 ★</option>
+          </select>
+          <select id="filterStatus">
+            <option value="active">Aktywni</option>
+            <option value="quarantine">Kwarantanna</option>
+            <option value="blacklisted">Czarna lista</option>
+            <option value="all">Wszyscy</option>
+          </select>
+          <label class="checkbox-inline">
+            <input id="filterOnlyOffers" type="checkbox" />
+            <span>Tylko z historią ofert</span>
+          </label>
+        </div>
+
+        <div class="actions-row">
+          <button id="btnAddContractor" class="btn btn-primary">+ Dodaj firmę (NIP/KRS)</button>
+          <button id="btnOpenImport" class="btn btn-secondary">Import CSV / XLSX</button>
+          <button id="btnOpenQueries" class="btn btn-secondary">Generator zapytań (0 danych przetargu)</button>
+          <button id="btnExportCsv" class="btn btn-secondary">Eksport CSV</button>
+        </div>
+      </div>
+
+      <div id="bulkBar" class="bulk-bar hidden">
+        <span>Zaznaczono firm: <strong id="bulkCount">0</strong></span>
+        <select id="bulkPackageSelect"></select>
+        <select id="bulkStageSelect">
+          <option value="1">Etap 1 (zapytanie / NDA)</option>
+          <option value="2">Etap 2 (dokumentacja po NDA)</option>
+        </select>
+        <button id="btnGenerateDrafts" class="btn btn-primary btn-sm">Utwórz szkice .eml</button>
+        <button id="btnClearSelection" class="btn btn-ghost btn-sm">Wyczyść</button>
+      </div>
+
+      <div id="draftsResultBox" class="card hidden"></div>
+
+      <div class="table-wrap card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:36px"><input id="selectAllRows" type="checkbox" /></th>
+              <th>Firma</th>
+              <th>NIP / KRS</th>
+              <th>Lokalizacja</th>
+              <th>Branże i zakres</th>
+              <th>Status KRS / VAT</th>
+              <th>Ocena</th>
+              <th>RFQ / Oferty</th>
+              <th>Akcje</th>
+            </tr>
+          </thead>
+          <tbody id="contractorsTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 2: RFQ AUDIT & XLSX -->
+    <section id="tab-audit" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Audyt wysłanych wiadomości (.msg / .eml)</h3>
+          <p class="muted" id="auditModeHint"></p>
+          <div class="form-row">
+            <label>Etap wiadomości:
+              <select id="auditStageSelect">
+                <option value="1">Etap 1</option>
+                <option value="2">Etap 2 (po NDA)</option>
+              </select>
+            </label>
+          </div>
+          <div id="auditDropZone" class="drop-zone">
+            <p>Przeciągnij pliki <strong>.msg</strong> lub <strong>.eml</strong> tutaj albo kliknij, aby wybrać</p>
+            <input id="auditFileInput" type="file" multiple accept=".msg,.eml" class="hidden" />
+          </div>
+          <div id="auditResultsList" class="stack-list"></div>
+          <div id="auditCommitBox" class="hidden mt-12">
+            <h4>Wpis do rejestru Rejestr_RFQ.xlsx i historii SQLite</h4>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Włącz</th>
+                    <th>Pakiet</th>
+                    <th>Firma</th>
+                    <th>NIP</th>
+                    <th>E-mail</th>
+                    <th>Audyt</th>
+                  </tr>
+                </thead>
+                <tbody id="commitPreviewTbody"></tbody>
+              </table>
+            </div>
+            <button id="btnCommitRegistry" class="btn btn-primary mt-12">Zatwierdź i wpisz do Rejestr_RFQ.xlsx</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head-row">
+            <h3>Aktualny Rejestr_RFQ.xlsx</h3>
+            <div class="btn-group">
+              <button id="btnRefreshRegistry" class="btn btn-secondary btn-sm">Odśwież</button>
+              <button id="btnDownloadRegistry" class="btn btn-secondary btn-sm">Pobierz .xlsx</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table compact">
+              <thead>
+                <tr>
+                  <th>Pakiet</th>
+                  <th>Firma</th>
+                  <th>E-mail</th>
+                  <th>Etap</th>
+                  <th>Audyt</th>
+                  <th>NDA</th>
+                  <th>Oferta</th>
+                </tr>
+              </thead>
+              <tbody id="registryTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PROJECTS & DOCX -->
+    <section id="tab-projects" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Nowy projekt / przetarg</h3>
+          <form id="newProjectForm" class="form-stack">
+            <div class="grid-2-tight">
+              <label>Kod roboczy projektu*
+                <input id="newProjCode" required placeholder="np. PRJ-2026-01" />
+              </label>
+              <label>Nazwa projektu*
+                <input id="newProjName" required placeholder="np. Hala Logistyczna Wrocław" />
+              </label>
+            </div>
+            <div class="mode-switch-box">
+              <label class="radio-card">
+                <input type="radio" name="newProjNda" value="0" checked />
+                <span><strong>bez NDA (1 etap)</strong> – standardowy przetarg</span>
+              </label>
+              <label class="radio-card">
+                <input type="radio" name="newProjNda" value="1" />
+                <span><strong>z NDA (2 etapy)</strong> – czarna lista + bramka podpisów</span>
+              </label>
+            </div>
+            <div class="grid-2-tight">
+              <label>Termin składania ofert
+                <input id="newProjOfferDl" type="date" />
+              </label>
+              <label id="newProjNdaDlWrap" class="hidden">Termin zwrotu NDA
+                <input id="newProjNdaDl" type="date" />
+              </label>
+            </div>
+            <div class="grid-2-tight">
+              <label>Nadawca (Imię i nazwisko)
+                <input id="newProjSenderName" placeholder="Jan Kowalski" />
+              </label>
+              <label>E-mail nadawcy
+                <input id="newProjSenderEmail" type="email" placeholder="j.kowalski@firma.pl" />
+              </label>
+            </div>
+            <label>Podpis w stopce maili
+              <textarea id="newProjSignature" rows="2" placeholder="Jan Kowalski&#10;Dział Ofertowania"></textarea>
+            </label>
+            <label>Pakiety branżowe (linia: KOD | Nazwa | Podfoldery po przecinku | Link)
+              <textarea id="newProjPackages" rows="4">KON-01 | Konstrukcja żelbetowa | 01_Konstrukcja, 02_Przedmiar |
+SAN-01 | Instalacje sanitarne i HVAC | 03_Sanitarne |
+ELK-01 | Instalacje elektryczne SN/nN | 04_Elektryka |</textarea>
+            </label>
+            <label id="newProjForbiddenWrap" class="hidden">Czarna lista fraz Etapu 1 (po przecinku)
+              <input id="newProjForbidden" placeholder="Nazwa Inwestora, Ulica, nr działki..." />
+            </label>
+            <button type="submit" class="btn btn-primary">Utwórz projekt (generuje .xlsx i .docx)</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Ustawienia bieżącego projektu i szablony .docx</h3>
+          <div id="editProjectEmpty" class="muted">Wybierz lub utwórz projekt, aby edytować jego parametry.</div>
+          <form id="editProjectForm" class="form-stack hidden">
+            <div class="grid-2-tight">
+              <label>Kod projektu
+                <input id="editProjCode" disabled />
+              </label>
+              <label>Nazwa projektu
+                <input id="editProjName" required />
+              </label>
+            </div>
+            <div class="grid-2-tight">
+              <label>Termin składania ofert
+                <input id="editProjOfferDl" type="date" />
+              </label>
+              <label id="editProjNdaDlWrap" class="hidden">Termin zwrotu NDA
+                <input id="editProjNdaDl" type="date" />
+              </label>
+            </div>
+            <div class="grid-2-tight">
+              <label>Nadawca
+                <input id="editProjSenderName" />
+              </label>
+              <label>E-mail nadawcy
+                <input id="editProjSenderEmail" type="email" />
+              </label>
+            </div>
+            <label>Pakiety (KOD | Nazwa | Podfoldery po przecinku | Link)
+              <textarea id="editProjPackages" rows="4"></textarea>
+            </label>
+
+            <div id="editProjNdaSection" class="hidden nda-box">
+              <h4>Konfiguracja NDA (Etap 1)</h4>
+              <label>Czarna lista fraz poufnych (po przecinku)
+                <input id="editProjForbidden" />
+              </label>
+              <div class="form-row mt-8">
+                <label class="btn btn-secondary btn-sm">
+                  + Dodaj plik wzorca NDA (wylicza SHA-256)
+                  <input id="ndaRefUploadInput" type="file" class="hidden" />
+                </label>
+              </div>
+              <ul id="ndaRefList" class="simple-list"></ul>
+            </div>
+
+            <div class="btn-group">
+              <button type="submit" class="btn btn-primary">Zapisz konfigurację</button>
+              <button type="button" id="btnSyncDocx" class="btn btn-secondary">Aktualizuj terminy we wszystkich .docx</button>
+            </div>
+            <div id="docxSyncResult" class="muted"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: NDA RETURNS (CONDITIONAL) -->
+    <section id="tab-nda" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Zwrotka NDA i weryfikacja podpisu PAdES</h3>
+          <div class="form-row">
+            <label>Nazwa firmy (opcjonalnie, wykrywana też automatycznie):
+              <input id="ndaCompanyHint" placeholder="np. BudPol Sp. z o.o." />
+            </label>
+          </div>
+          <div id="ndaDropZone" class="drop-zone">
+            <p>Przeciągnij podpisany plik <strong>.pdf</strong> lub wiadomość zwrotną <strong>.msg / .eml</strong></p>
+            <input id="ndaFileInput" type="file" accept=".pdf,.msg,.eml" class="hidden" />
+          </div>
+          <div id="ndaInspectResult" class="hidden mt-12"></div>
+        </div>
+
+        <div class="card">
+          <h3>Bramka reprezentacji (art. 104 KC) i Etap 2</h3>
+          <form id="ndaApproveForm" class="form-stack">
+            <div id="ndaChecklistBox" class="checklist-box">
+              <label class="checkbox-inline"><input type="checkbox" id="chkNdaCrypto" /><span>Zweryfikowano podpis kwalifikowany / PAdES</span></label>
+              <label class="checkbox-inline"><input type="checkbox" id="chkNdaKrs" /><span>Potwierdzono reprezentację w KRS / CEIDG lub pełnomocnictwo (art. 104 KC)</span></label>
+              <label class="checkbox-inline"><input type="checkbox" id="chkNdaText" /><span>Brak nieuzgodnionych zmian w treści NDA</span></label>
+            </div>
+            <div class="grid-2-tight">
+              <label>Pakiet*
+                <select id="ndaApprovePkg" required></select>
+              </label>
+              <label>Podstawa reprezentacji
+                <select id="ndaApproveBasis">
+                  <option value="KRS – zarząd zgodnie z reprezentacją">KRS – zarząd zgodnie z reprezentacją</option>
+                  <option value="Pełnomocnictwo w załączeniu">Pełnomocnictwo w załączeniu</option>
+                  <option value="CEIDG – JDG">CEIDG – JDG</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid-2-tight">
+              <label>Firma*
+                <input id="ndaApproveCompany" required />
+              </label>
+              <label>NIP
+                <input id="ndaApproveNip" />
+              </label>
+            </div>
+            <label>E-mail do wysyłki Etapu 2*
+              <input id="ndaApproveEmail" type="email" required />
+            </label>
+            <label>Uwagi
+              <input id="ndaApproveNotes" />
+            </label>
+            <button type="submit" class="btn btn-primary">Oznacz PASS i wygeneruj Etap 2 (.eml)</button>
+            <div id="ndaApproveResult"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL OVERLAY -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modalTitle">Okno</h3>
+        <button id="modalCloseBtn" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
