@@ -54,6 +54,10 @@ jobs:
             if ($trades.StatusCode -ne 200) {
               throw "Nieoczekiwany status /api/trades: $($trades.StatusCode)"
             }
+            $settingsResp = Invoke-WebRequest -Uri "http://127.0.0.1:18765/api/settings" -UseBasicParsing -TimeoutSec 5
+            if ($settingsResp.StatusCode -ne 200) {
+              throw "Nieoczekiwany status /api/settings: $($settingsResp.StatusCode)"
+            }
             Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18765/api/shutdown" -TimeoutSec 5 | Out-Null
             if (-not $proc.WaitForExit(10000)) {
               throw "TAK.exe nie zamknal sie poprawnie po /api/shutdown"

@@ -9,6 +9,7 @@ dist/
 build/
 data/*.db
 data/*.db-*
+data/settings.json
 projects/
 *.log
 .DS_Store

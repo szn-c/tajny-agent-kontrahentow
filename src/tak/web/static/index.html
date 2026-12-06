@@ -23,15 +23,17 @@
       </label>
       <span id="projectModeBadge" class="badge badge-neutral">Brak projektu</span>
       <button id="btnQuickNewProject" class="btn btn-secondary btn-sm">+ Nowy projekt</button>
+      <button id="btnOpenAiSettings" class="btn btn-secondary btn-sm" title="Konfiguracja AI Harness i wyszukiwarek">⚙ AI / API</button>
       <button id="btnShutdown" class="btn btn-ghost btn-sm" title="Zamknij serwer aplikacji">Zamknij</button>
     </div>
   </header>
 
   <nav class="tabs-bar">
-    <button class="tab-btn active" data-tab="contractors">1. Kontrahenci i Wyszukiwarka</button>
-    <button class="tab-btn" data-tab="audit">2. Audyt RFQ i Rejestr .xlsx</button>
-    <button class="tab-btn" data-tab="projects">3. Projekty i Szablony .docx</button>
-    <button class="tab-btn hidden" id="tabBtnNda" data-tab="nda">4. Zwrotki NDA i Reprezentacja</button>
+    <button class="tab-btn active" data-tab="contractors">1. Kontrahenci (Baza)</button>
+    <button class="tab-btn" data-tab="prospecting">2. Szukaj w internecie (AI)</button>
+    <button class="tab-btn" data-tab="audit">3. Audyt RFQ i Rejestr .xlsx</button>
+    <button class="tab-btn" data-tab="projects">4. Projekty i Szablony .docx</button>
+    <button class="tab-btn hidden" id="tabBtnNda" data-tab="nda">5. Zwrotki NDA i Reprezentacja</button>
   </nav>
 
   <main class="container">
@@ -101,7 +103,92 @@
       </div>
     </section>
 
-    <!-- TAB 2: RFQ AUDIT & XLSX -->
+    <!-- TAB 2: WEB PROSPECTOR (AI HARNESS) -->
+    <section id="tab-prospecting" class="tab-panel">
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h3>Wyszukiwarka firm w internecie i katalogach budowlanych</h3>
+            <div class="muted">Wyszukiwanie na żywo (strony wykonawców, ALEO, PKT, Firmy.net, Panorama Firm, Rejestr.io, Bizraport) + automatyczny ekstraktor danych ze strony i KRS/VAT.</div>
+          </div>
+          <div class="btn-group">
+            <span id="prospEngineBadge" class="badge badge-neutral">Tryb: Reguły branżowe TAK</span>
+            <button type="button" id="btnOpenAiSettings2" class="btn btn-secondary btn-sm">⚙ Ustawienia AI / API</button>
+          </div>
+        </div>
+
+        <div id="prospProjectPackagesBar" class="pkg-chips-row hidden"></div>
+
+        <form id="prospSearchForm" class="form-stack mt-12">
+          <div class="grid-3-prosp">
+            <label>Branża z katalogu TAK
+              <select id="prospTrade"></select>
+            </label>
+            <label>Zakres / słowa kluczowe (np. żelbet, stan surowy, posadzki)
+              <input id="prospScope" placeholder="np. konstrukcje żelbetowe, szalunki, płyta fundamentowa" />
+            </label>
+            <label>Profil wykonawcy
+              <select id="prospProfile">
+                <option value="dowolny">Dowolny (spółki i JDG)</option>
+                <option value="spolka_krs">Głównie spółki KRS (Sp. z o.o. / S.A.)</option>
+                <option value="duzy_wykonawca">Więksi wykonawcy / realizacje</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="grid-3-prosp">
+            <label>Miasto / powiat / obszar
+              <input id="prospCity" placeholder="np. Wrocław, Trójmiasto, Śląsk..." />
+            </label>
+            <label>Województwo
+              <select id="prospVoivodeship">
+                <option value="">Cała Polska</option>
+                <option value="dolnośląskie">dolnośląskie</option>
+                <option value="kujawsko-pomorskie">kujawsko-pomorskie</option>
+                <option value="lubelskie">lubelskie</option>
+                <option value="lubuskie">lubuskie</option>
+                <option value="łódzkie">łódzkie</option>
+                <option value="małopolskie">małopolskie</option>
+                <option value="mazowieckie">mazowieckie</option>
+                <option value="opolskie">opolskie</option>
+                <option value="podkarpackie">podkarpackie</option>
+                <option value="podlaskie">podlaskie</option>
+                <option value="pomorskie">pomorskie</option>
+                <option value="śląskie">śląskie</option>
+                <option value="świętokrzyskie">świętokrzyskie</option>
+                <option value="warmińsko-mazurskie">warmińsko-mazurskie</option>
+                <option value="wielkopolskie">wielkopolskie</option>
+                <option value="zachodniopomorskie">zachodniopomorskie</option>
+              </select>
+            </label>
+            <div class="prosp-sources-box">
+              <span class="prosp-sources-label">Źródła wyszukiwania:</span>
+              <div class="prosp-sources-checks">
+                <label class="checkbox-inline"><input type="checkbox" class="prosp-src-chk" value="web_direct" checked /><span>Strony firm</span></label>
+                <label class="checkbox-inline"><input type="checkbox" class="prosp-src-chk" value="b2b_directories" checked /><span>Portale B2B</span></label>
+                <label class="checkbox-inline"><input type="checkbox" class="prosp-src-chk" value="krs_registries" checked /><span>Rejestry KRS</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="prosp-submit-row">
+            <label class="checkbox-inline">
+              <input id="prospUseAi" type="checkbox" checked />
+              <span>Użyj AI Harness (planowanie zapytań i ocena firm, jeśli skonfigurowano klucz lub Ollamę)</span>
+            </label>
+            <button type="submit" id="btnRunProspSearch" class="btn btn-primary">Szukaj firm w internecie</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="prospPortalLinksBar" class="card hidden"></div>
+
+      <div id="prospSummaryBar" class="card hidden"></div>
+
+      <div id="prospResultsList" class="prosp-results-grid"></div>
+    </section>
+
+    <!-- TAB 3: RFQ AUDIT & XLSX -->
     <section id="tab-audit" class="tab-panel">
       <div class="grid-2">
         <div class="card">

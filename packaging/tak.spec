@@ -29,6 +29,7 @@ a = Analysis(
         "docx",
         "pypdf",
         "lxml.etree",
+        "lxml.html",
         "asn1crypto",
         "cryptography",
         "httpx",

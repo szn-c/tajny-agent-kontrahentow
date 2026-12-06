@@ -9,6 +9,9 @@
     contractors: [],
     selectedContractorIds: new Set(),
     lastAuditReports: [],
+    settings: null,
+    prospResults: null,
+    prospCandidates: [],
   };
 
   const el = (id) => document.getElementById(id);
@@ -107,6 +110,48 @@
     const filterSel = el("filterTrade");
     filterSel.innerHTML = `<option value="">Wszystkie branże</option>` +
       state.trades.map((t) => `<option value="${escapeHtml(t.code)}">${escapeHtml(t.code)} – ${escapeHtml(t.name)}</option>`).join("");
+    const prospSel = el("prospTrade");
+    if (prospSel) {
+      prospSel.innerHTML =
+        `<option value="">Dowolna branża (według pola zakresu)</option>` +
+        state.trades
+          .map((t) => `<option value="${escapeHtml(t.code)}">${escapeHtml(t.code)} – ${escapeHtml(t.name)}</option>`)
+          .join("");
+      if (state.trades.some((t) => t.code === "KON-01")) {
+        prospSel.value = "KON-01";
+      }
+    }
+  }
+
+  function renderProjectPackagesChips() {
+    const bar = el("prospProjectPackagesBar");
+    if (!bar) return;
+    const pkgs = state.activeProject?.packages || [];
+    if (!pkgs.length) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.innerHTML =
+      `<span class="muted"><strong>Pakiety aktywnego projektu (${escapeHtml(state.activeProject.project_code)}):</strong></span>` +
+      pkgs
+        .map(
+          (p) =>
+            `<button type="button" class="btn btn-secondary btn-sm btn-pkg-chip" data-code="${escapeHtml(p.code)}" data-name="${escapeHtml(p.name)}">${escapeHtml(p.code)} – ${escapeHtml(p.name)}</button>`
+        )
+        .join("");
+    bar.querySelectorAll(".btn-pkg-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const code = btn.dataset.code || "";
+        const name = btn.dataset.name || "";
+        const prospSel = el("prospTrade");
+        const matched = Array.from(prospSel.options).find((o) => o.value === code);
+        prospSel.value = matched ? code : "";
+        el("prospScope").value = name;
+        showToast(`Ustawiono kryteria z pakietu ${code}.`, "info");
+      });
+    });
   }
 
   async function loadProjects(selectCode = null) {
@@ -134,13 +179,15 @@
     const badge = el("projectModeBadge");
     const tabNda = el("tabBtnNda");
 
+    renderProjectPackagesChips();
+
     if (!proj) {
       badge.className = "badge badge-neutral";
       badge.textContent = "Brak projektu";
       tabNda.classList.add("hidden");
       el("editProjectEmpty").classList.remove("hidden");
       el("editProjectForm").classList.add("hidden");
-      el("auditModeHint").textContent = "Utwórz projekt w zakładce 3, aby uruchomić audyt RFQ.";
+      el("auditModeHint").textContent = "Utwórz projekt w zakładce 4, aby uruchomić audyt RFQ.";
       el("registryTbody").innerHTML = "";
       return;
     }
@@ -300,7 +347,10 @@
           <label>Województwo<input id="cfWoj" value="${escapeHtml(c.voivodeship || "")}" placeholder="np. mazowieckie" /></label>
           <label>Miasto<input id="cfCity" value="${escapeHtml(c.city || "")}" /></label>
         </div>
-        <label>Adres<input id="cfAddress" value="${escapeHtml(c.address || "")}" /></label>
+        <div class="grid-2-tight">
+          <label>Adres<input id="cfAddress" value="${escapeHtml(c.address || "")}" /></label>
+          <label>Strona WWW<input id="cfWebsite" value="${escapeHtml(c.website || "")}" placeholder="https://..." /></label>
+        </div>
         <div class="grid-2-tight">
           <label>Branża główna<select id="cfTradeCode"><option value="">— wybierz —</option>${tradeOpts}</select></label>
           <label>Szczegółowy zakres / technologia<input id="cfScopeTags" value="${escapeHtml(primaryTrade.scope_tags || "")}" placeholder="np. żelbet, ściany szczelinowe" /></label>
@@ -381,6 +431,7 @@
         voivodeship: el("cfWoj").value.trim(),
         city: el("cfCity").value.trim(),
         address: el("cfAddress").value.trim(),
+        website: el("cfWebsite").value.trim(),
         representation_rule: el("cfRepRule").value.trim(),
         vat_status: el("cfVatStatus").value.trim(),
         krs_status: el("cfKrsStatus").value.trim(),
@@ -634,6 +685,479 @@
         .map((q) => `<div class="audit-item mono">${escapeHtml(q)}</div>`)
         .join("");
     });
+  }
+
+  // ── Web Prospector & AI Harness ────────────────────────────────────────
+
+  async function loadSettings() {
+    try {
+      state.settings = await api("/api/settings");
+    } catch {
+      state.settings = null;
+    }
+    const badge = el("prospEngineBadge");
+    if (!badge || !state.settings) return;
+    const ai = state.settings.ai || {};
+    const search = state.settings.search || {};
+    const searchExtra = search.has_serper_key
+      ? " + Serper Google"
+      : search.has_brave_key
+      ? " + Brave"
+      : "";
+    if (ai.ready) {
+      badge.className = "badge badge-pass";
+      badge.textContent = `Tryb: AI Harness (${ai.provider}: ${ai.model})${searchExtra}`;
+    } else {
+      badge.className = "badge badge-neutral";
+      badge.textContent = `Tryb: Reguły branżowe TAK${searchExtra}`;
+    }
+  }
+
+  function openAiSettingsModal() {
+    const ai = (state.settings && state.settings.ai) || {};
+    const search = (state.settings && state.settings.search) || {};
+    openModal(
+      "Ustawienia AI Harness i Wyszukiwarek",
+      `
+      <form id="settingsForm" class="form-stack">
+        <div class="audit-item">
+          <strong>AI Harness (opcjonalny)</strong>
+          <div class="muted mt-8">Domyślnie TAK działa w 100% bez kluczy (reguły branżowe + DuckDuckGo + ekstraktor WWW + KRS/VAT). Po podpięciu AI (OpenAI, Gemini lub lokalna Ollama) model planuje synonimy branżowe i ocenia kandydatów.</div>
+        </div>
+        <label class="checkbox-inline">
+          <input id="setAiEnabled" type="checkbox" ${ai.enabled ? "checked" : ""} />
+          <span>Włącz AI Harness podczas wyszukiwania firm</span>
+        </label>
+        <div class="grid-2-tight">
+          <label>Dostawca AI
+            <select id="setAiProvider">
+              <option value="openai_compatible" ${ai.provider === "openai_compatible" || !ai.provider ? "selected" : ""}>OpenAI / kompatybilne API</option>
+              <option value="gemini" ${ai.provider === "gemini" ? "selected" : ""}>Google Gemini</option>
+              <option value="ollama" ${ai.provider === "ollama" ? "selected" : ""}>Lokalna Ollama (bez klucza)</option>
+            </select>
+          </label>
+          <label>Model
+            <input id="setAiModel" value="${escapeHtml(ai.model || "gpt-4o-mini")}" placeholder="np. gpt-4o-mini / gemini-2.0-flash / llama3.1" />
+          </label>
+        </div>
+        <div class="grid-2-tight">
+          <label>Base URL endpointu
+            <input id="setAiBaseUrl" value="${escapeHtml(ai.base_url || "https://api.openai.com/v1")}" />
+          </label>
+          <label>Klucz API AI ${ai.has_api_key ? `<span class="badge badge-pass">zapisany: ${escapeHtml(ai.api_key_masked)}</span>` : ""}
+            <input id="setAiKey" type="password" placeholder="${ai.has_api_key ? "Zostaw puste, aby zachować obecny" : "Wklej klucz API..."}" />
+          </label>
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btnTestAiConn" class="btn btn-secondary btn-sm">Testuj połączenie AI</button>
+          ${ai.has_api_key ? `<label class="checkbox-inline"><input id="setAiClearKey" type="checkbox" /><span>Usuń zapisany klucz AI</span></label>` : ""}
+          <span id="setAiTestMsg" class="muted"></span>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:4px 0" />
+        <strong>Opcjonalne API wyszukiwarki (zamiast DuckDuckGo)</strong>
+        <div class="grid-2-tight">
+          <label>Serper.dev (Google 1:1) ${search.has_serper_key ? `<span class="badge badge-pass">${escapeHtml(search.serper_key_masked)}</span>` : ""}
+            <input id="setSerperKey" type="password" placeholder="${search.has_serper_key ? "Zostaw puste, aby zachować" : "Opcjonalny X-API-KEY..."}" />
+          </label>
+          <label>Brave Search API ${search.has_brave_key ? `<span class="badge badge-pass">${escapeHtml(search.brave_key_masked)}</span>` : ""}
+            <input id="setBraveKey" type="password" placeholder="${search.has_brave_key ? "Zostaw puste, aby zachować" : "Opcjonalny Subscription Token..."}" />
+          </label>
+        </div>
+        <div class="grid-2-tight">
+          <label>Maks. liczba zapytań na szukanie (1–6)
+            <input id="setMaxQueries" type="number" min="1" max="6" value="${Number(search.max_queries || 4)}" />
+          </label>
+          <label>Wyników na zapytanie (3–20)
+            <input id="setResultsPerQuery" type="number" min="3" max="20" value="${Number(search.results_per_query || 10)}" />
+          </label>
+        </div>
+        <div class="btn-group">
+          <button type="submit" class="btn btn-primary">Zapisz ustawienia</button>
+        </div>
+      </form>
+      `
+    );
+
+    el("setAiProvider").addEventListener("change", () => {
+      const p = el("setAiProvider").value;
+      const baseInp = el("setAiBaseUrl");
+      const modelInp = el("setAiModel");
+      if (p === "gemini") {
+        if (!baseInp.value || baseInp.value.includes("openai") || baseInp.value.includes("11434")) {
+          baseInp.value = "https://generativelanguage.googleapis.com/v1beta";
+        }
+        if (!modelInp.value || modelInp.value.startsWith("gpt")) modelInp.value = "gemini-2.0-flash";
+      } else if (p === "ollama") {
+        if (!baseInp.value || baseInp.value.includes("openai") || baseInp.value.includes("googleapis")) {
+          baseInp.value = "http://127.0.0.1:11434";
+        }
+        if (!modelInp.value || modelInp.value.startsWith("gpt") || modelInp.value.startsWith("gemini")) {
+          modelInp.value = "qwen2.5:7b";
+        }
+      } else {
+        if (!baseInp.value || baseInp.value.includes("googleapis") || baseInp.value.includes("11434")) {
+          baseInp.value = "https://api.openai.com/v1";
+        }
+        if (!modelInp.value || modelInp.value.startsWith("gemini")) modelInp.value = "gpt-4o-mini";
+      }
+    });
+
+    el("btnTestAiConn").addEventListener("click", async () => {
+      el("setAiTestMsg").textContent = "Testowanie...";
+      try {
+        const res = await api("/api/settings/test-ai", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: el("setAiProvider").value,
+            base_url: el("setAiBaseUrl").value.trim(),
+            model: el("setAiModel").value.trim(),
+            api_key: el("setAiKey").value.trim(),
+          }),
+        });
+        el("setAiTestMsg").textContent = `OK (${res.provider}: ${res.model})`;
+        showToast("Połączenie z modelem AI działa poprawnie.", "success");
+      } catch (err) {
+        el("setAiTestMsg").textContent = `Błąd: ${err.message}`;
+        showToast(err.message, "error");
+      }
+    });
+
+    el("settingsForm").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        await api("/api/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ai: {
+              enabled: el("setAiEnabled").checked,
+              provider: el("setAiProvider").value,
+              base_url: el("setAiBaseUrl").value.trim(),
+              model: el("setAiModel").value.trim(),
+              api_key: el("setAiKey").value.trim(),
+              clear_api_key: Boolean(el("setAiClearKey")?.checked),
+            },
+            search: {
+              serper_api_key: el("setSerperKey").value.trim(),
+              brave_api_key: el("setBraveKey").value.trim(),
+              max_queries: Number(el("setMaxQueries").value || 4),
+              results_per_query: Number(el("setResultsPerQuery").value || 10),
+            },
+          }),
+        });
+        await loadSettings();
+        closeModal();
+        showToast("Zapisano ustawienia AI i wyszukiwarki.", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  }
+
+  function renderProspPortalLinks(links, llmPrompt) {
+    const box = el("prospPortalLinksBar");
+    if (!box) return;
+    if (!(links || []).length) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    box.innerHTML = `
+      <div class="card-head-row" style="margin-bottom:8px">
+        <strong>Otwórz bezpośrednio w zewnętrznej wyszukiwarce / portalu (1-click):</strong>
+        <button type="button" id="btnCopyProspPrompt" class="btn btn-secondary btn-sm">Kopiuj prompt AI (do ChatGPT / Gemini)</button>
+      </div>
+      <div class="portal-links-row">
+        ${links
+          .map(
+            (l) =>
+              `<a class="portal-chip" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.name)} <span class="muted">(${escapeHtml(l.category)})</span> ↗</a>`
+          )
+          .join("")}
+      </div>
+    `;
+    const copyBtn = el("btnCopyProspPrompt");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(llmPrompt || "");
+          showToast("Skopiowano prompt AI do schowka.", "success");
+        } catch {
+          openModal(
+            "Prompt AI do skopiowania",
+            `<textarea rows="8" readonly style="width:100%">${escapeHtml(llmPrompt || "")}</textarea>`
+          );
+        }
+      });
+    }
+  }
+
+  function renderProspSummary(res) {
+    const box = el("prospSummaryBar");
+    if (!box) return;
+    box.classList.remove("hidden");
+    const warningsHtml = (res.warnings || []).length
+      ? `<div class="mt-8">${res.warnings.map((w) => `<span class="badge badge-warn">${escapeHtml(w)}</span>`).join(" ")}</div>`
+      : "";
+    const queriesHtml = (res.queries_executed || [])
+      .map(
+        (q) =>
+          `<div class="muted" style="font-size:12px">• <strong>${escapeHtml(q.label)}:</strong> <span class="mono">${escapeHtml(q.query)}</span> (wyników: ${q.raw_count})</div>`
+      )
+      .join("");
+    box.innerHTML = `
+      <div class="card-head-row">
+        <div>
+          <strong>Znaleziono kandydatów: ${state.prospCandidates.length}</strong>
+          <span class="badge badge-neutral">${escapeHtml(res.engine_mode === "ai" ? "AI Harness" : "Reguły TAK")}</span>
+          <span class="badge badge-neutral">Źródło: ${escapeHtml(res.search_provider)}</span>
+          <div class="muted mt-8">${escapeHtml(res.strategy_notes || "")}</div>
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btnEnrichTop5" class="btn btn-primary btn-sm" ${state.prospCandidates.length ? "" : "disabled"}>Pobierz dane ze stron dla Top 5</button>
+        </div>
+      </div>
+      ${warningsHtml}
+      <details class="mt-8">
+        <summary class="muted" style="cursor:pointer;font-size:12px">Pokaż wykonane zapytania (${(res.queries_executed || []).length})</summary>
+        <div class="mt-8">${queriesHtml}</div>
+      </details>
+    `;
+    const top5Btn = el("btnEnrichTop5");
+    if (top5Btn) {
+      top5Btn.addEventListener("click", enrichTop5Candidates);
+    }
+  }
+
+  function renderProspCandidates() {
+    const list = el("prospResultsList");
+    if (!list) return;
+    if (!state.prospCandidates.length) {
+      list.innerHTML = `<div class="card muted">Brak kandydatów z automatycznego wyszukiwania dla tych kryteriów. Spróbuj poszerzyć frazę lub kliknij przyciski Google / Panorama Firm / Oferteo powyżej.</div>`;
+      return;
+    }
+
+    const typeLabels = {
+      contractor_site: "Strona własna",
+      b2b_profile: "Profil B2B",
+      krs_profile: "Rejestr KRS",
+      directory_list: "Lista firm",
+    };
+
+    list.innerHTML = state.prospCandidates
+      .map((c) => {
+        const scoreCls = c.score >= 70 ? "high" : c.score >= 45 ? "mid" : "low";
+        const reasonsHtml = (c.reasons || [])
+          .slice(0, 4)
+          .map((r) => `<span class="badge badge-neutral">${escapeHtml(r)}</span>`)
+          .join("");
+        const warnHtml = (c.warnings || [])
+          .map((w) => `<span class="badge badge-fail">${escapeHtml(w)}</span>`)
+          .join(" ");
+        const vatHtml = c.vat_status ? statusBadge(c.vat_status) : "<span class='muted'>—</span>";
+        const krsStatusHtml = c.krs_status ? statusBadge(c.krs_status) : "<span class='muted'>—</span>";
+
+        return `
+          <div class="card prosp-card" data-cid="${escapeHtml(c.candidate_id)}">
+            <div class="prosp-card-head">
+              <div class="prosp-title-group">
+                <span class="prosp-score ${scoreCls}" title="Dopasowanie">${c.score}%</span>
+                <div>
+                  <div style="font-size:15px;font-weight:700">
+                    ${escapeHtml(c.company_name)}
+                    ${c.already_in_db ? `<span class="badge badge-pass">Już w bazie</span>` : ""}
+                    ${c.enriched ? `<span class="badge badge-std">Dane pobrane</span>` : ""}
+                  </div>
+                  <div class="muted">
+                    <a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.url)} ↗</a>
+                  </div>
+                </div>
+              </div>
+              <div class="btn-group">
+                <span class="badge badge-neutral">${escapeHtml(typeLabels[c.result_type] || c.result_type)}</span>
+                ${(c.found_via || []).map((v) => `<span class="badge badge-neutral">${escapeHtml(v)}</span>`).join("")}
+              </div>
+            </div>
+
+            ${c.snippet ? `<div class="muted">${escapeHtml(c.snippet)}</div>` : ""}
+
+            <div class="prosp-reasons">${reasonsHtml} ${warnHtml}</div>
+
+            <div class="prosp-meta-grid">
+              <div><strong>NIP:</strong> <span class="mono">${escapeHtml(c.nip || "—")}</span></div>
+              <div><strong>KRS:</strong> <span class="mono">${escapeHtml(c.krs || "—")}</span></div>
+              <div><strong>E-mail:</strong> ${c.email ? `<span class="mono">${escapeHtml(c.email)}</span>` : "<span class='muted'>—</span>"}</div>
+              <div><strong>Telefon:</strong> ${c.phone ? `<span class="mono">${escapeHtml(c.phone)}</span>` : "<span class='muted'>—</span>"}</div>
+              <div><strong>Miasto:</strong> ${escapeHtml(c.city || "—")}</div>
+              <div><strong>VAT / KRS:</strong> ${vatHtml} ${krsStatusHtml}</div>
+            </div>
+
+            <div class="prosp-card-actions">
+              <button type="button" class="btn btn-secondary btn-sm btn-prosp-enrich" data-cid="${escapeHtml(c.candidate_id)}">Pobierz dane ze strony + KRS/VAT</button>
+              <button type="button" class="btn btn-primary btn-sm btn-prosp-add" data-cid="${escapeHtml(c.candidate_id)}">+ Dodaj do bazy</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-prosp-quarantine" data-cid="${escapeHtml(c.candidate_id)}">+ Kwarantanna</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-prosp-edit" data-cid="${escapeHtml(c.candidate_id)}">Edytuj i dodaj</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  async function enrichSingleCandidate(candId, silent = false) {
+    const idx = state.prospCandidates.findIndex((c) => c.candidate_id === candId);
+    if (idx === -1) return;
+    const c = state.prospCandidates[idx];
+    try {
+      const res = await api("/api/prospecting/enrich", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: c.url,
+          nip: c.nip || "",
+          krs: c.krs || "",
+          verify_registry: true,
+        }),
+      });
+      state.prospCandidates[idx] = {
+        ...c,
+        company_name: res.company_name || c.company_name,
+        nip: res.nip || c.nip,
+        krs: res.krs || c.krs,
+        regon: res.regon || c.regon,
+        email: res.email || c.email,
+        phone: res.phone || c.phone,
+        city: res.city || c.city,
+        voivodeship: res.voivodeship || c.voivodeship,
+        address: res.address || c.address,
+        legal_form: res.legal_form || c.legal_form,
+        website: res.website || c.website,
+        vat_status: res.vat_status || c.vat_status,
+        krs_status: res.krs_status || c.krs_status,
+        representation_rule: res.representation_rule || c.representation_rule,
+        representatives: res.representatives?.length ? res.representatives : c.representatives,
+        pkd_codes: res.pkd_codes?.length ? res.pkd_codes : c.pkd_codes,
+        warnings: Array.from(new Set([...(c.warnings || []), ...(res.warnings || [])])),
+        enriched: true,
+      };
+      renderProspCandidates();
+      if (!silent) showToast(`Pobrano dane dla: ${state.prospCandidates[idx].company_name}`, "success");
+    } catch (err) {
+      if (!silent) showToast(err.message, "error");
+    }
+  }
+
+  async function enrichTop5Candidates() {
+    const btn = el("btnEnrichTop5");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Pobieranie danych (Top 5)...";
+    }
+    const targets = state.prospCandidates.filter((c) => !c.enriched).slice(0, 5);
+    for (const c of targets) {
+      await enrichSingleCandidate(c.candidate_id, true);
+    }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Pobierz dane ze stron dla Top 5";
+    }
+    showToast(`Zakończono pobieranie danych dla ${targets.length} kandydatów.`, "success");
+  }
+
+  async function importProspCandidate(candId, status) {
+    const idx = state.prospCandidates.findIndex((c) => c.candidate_id === candId);
+    if (idx === -1) return;
+    const c = state.prospCandidates[idx];
+    const tradeCode = el("prospTrade")?.value || "";
+    const scopeTags = el("prospScope")?.value.trim() || c.scope_hint || "";
+    try {
+      const res = await api("/api/prospecting/import-candidate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: c.company_name,
+          nip: c.nip,
+          krs: c.krs,
+          regon: c.regon,
+          legal_form: c.legal_form,
+          voivodeship: c.voivodeship,
+          city: c.city,
+          address: c.address,
+          website: c.website || (c.result_type === "contractor_site" ? c.url : ""),
+          email: c.email,
+          phone: c.phone,
+          trade_code: tradeCode,
+          scope_tags: scopeTags,
+          vat_status: c.vat_status,
+          krs_status: c.krs_status,
+          representation_rule: c.representation_rule,
+          representatives: c.representatives || [],
+          pkd_codes: c.pkd_codes || [],
+          status,
+          notes: `Pozyskano z wyszukiwarki TAK: ${c.url}`,
+        }),
+      });
+      state.prospCandidates[idx].already_in_db = true;
+      state.prospCandidates[idx].existing_contractor_id = res.contractor.id;
+      renderProspCandidates();
+      await loadContractors();
+      showToast(
+        res.created
+          ? `Dodano ${res.contractor.name} do ${status === "quarantine" ? "kwarantanny" : "bazy"}.`
+          : `Zaktualizowano ${res.contractor.name} w bazie.`,
+        "success"
+      );
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function runProspectingSearch(ev) {
+    ev.preventDefault();
+    const sources = Array.from(document.querySelectorAll(".prosp-src-chk:checked")).map(
+      (chk) => chk.value
+    );
+    if (!sources.length) {
+      showToast("Zaznacz przynajmniej jedno źródło wyszukiwania.", "error");
+      return;
+    }
+    const sel = el("prospTrade");
+    const tradeCode = sel.value;
+    const tradeName = tradeCode
+      ? state.trades.find((t) => t.code === tradeCode)?.name || ""
+      : el("prospScope").value.trim();
+
+    const btn = el("btnRunProspSearch");
+    btn.disabled = true;
+    btn.textContent = "Szukanie firm...";
+    try {
+      const res = await api("/api/prospecting/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trade_code: tradeCode,
+          trade_name: tradeName,
+          scope: el("prospScope").value.trim(),
+          voivodeship: el("prospVoivodeship").value,
+          city: el("prospCity").value.trim(),
+          company_profile: el("prospProfile").value,
+          sources,
+          use_ai: el("prospUseAi").checked,
+        }),
+      });
+      state.prospResults = res;
+      state.prospCandidates = res.candidates || [];
+      renderProspPortalLinks(res.portal_links || [], res.llm_prompt || "");
+      renderProspSummary(res);
+      renderProspCandidates();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Szukaj firm w internecie";
+    }
   }
 
   // ── RFQ Audit & Registry .xlsx ─────────────────────────────────────────
@@ -1099,7 +1623,69 @@
       }
     });
 
+    // Tab 2: Web Prospector & AI Settings
+    el("btnOpenAiSettings")?.addEventListener("click", openAiSettingsModal);
+    el("btnOpenAiSettings2")?.addEventListener("click", openAiSettingsModal);
+    el("prospSearchForm")?.addEventListener("submit", runProspectingSearch);
+    el("prospResultsList")?.addEventListener("click", async (e) => {
+      const enrichBtn = e.target.closest(".btn-prosp-enrich");
+      if (enrichBtn) {
+        const cid = enrichBtn.dataset.cid;
+        enrichBtn.disabled = true;
+        enrichBtn.textContent = "Pobieranie...";
+        try {
+          await enrichSingleCandidate(cid);
+        } finally {
+          enrichBtn.disabled = false;
+          enrichBtn.textContent = "Pobierz dane ze strony + KRS/VAT";
+        }
+        return;
+      }
+      const addBtn = e.target.closest(".btn-prosp-add");
+      if (addBtn) {
+        await importProspCandidate(addBtn.dataset.cid, "active");
+        return;
+      }
+      const quarBtn = e.target.closest(".btn-prosp-quarantine");
+      if (quarBtn) {
+        await importProspCandidate(quarBtn.dataset.cid, "quarantine");
+        return;
+      }
+      const editBtn = e.target.closest(".btn-prosp-edit");
+      if (editBtn) {
+        const c = state.prospCandidates.find((x) => x.candidate_id === editBtn.dataset.cid);
+        if (!c) return;
+        const tradeCode = el("prospTrade")?.value || "";
+        openContractorFormModal({
+          name: c.company_name,
+          nip: c.nip,
+          krs: c.krs,
+          regon: c.regon,
+          legal_form: c.legal_form,
+          voivodeship: c.voivodeship,
+          city: c.city,
+          address: c.address,
+          website: c.website || (c.result_type === "contractor_site" ? c.url : ""),
+          representation_rule: c.representation_rule,
+          vat_status: c.vat_status,
+          krs_status: c.krs_status,
+          pkd_codes: c.pkd_codes || [],
+          representatives: c.representatives || [],
+          status: "active",
+          notes: `Pozyskano z wyszukiwarki TAK: ${c.url}`,
+          trades: tradeCode
+            ? [{ trade_code: tradeCode, scope_tags: el("prospScope")?.value.trim() || c.scope_hint || "" }]
+            : [],
+          contacts:
+            c.email || c.phone
+              ? [{ full_name: "Dział Ofertowania", email: c.email || "", phone: c.phone || "", is_primary: true }]
+              : [],
+        });
+      }
+    });
+
     await loadTrades();
+    await loadSettings();
     await loadProjects();
     await loadContractors();
   }

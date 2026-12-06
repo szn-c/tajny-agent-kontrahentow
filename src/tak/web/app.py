@@ -27,6 +27,7 @@ from tak.config import (
     sanitize_project_code,
     save_project_config,
 )
+from tak.core.ai_harness import ProspectionBrief, test_ai_connection
 from tak.core.contractor_service import ContractorService
 from tak.core.msg_parser import MessageParseError, parse_message_bytes
 from tak.core.nda_gate import approve_nda_and_unlock_stage2, inspect_nda_return
@@ -42,6 +43,7 @@ from tak.core.template_engine import (
     generate_eml_draft,
     update_docx_deadlines,
 )
+from tak.core.web_prospector import WebProspector
 from tak.core.xlsx_registry import (
     RegistryIntegrityError,
     RegistryLockedError,
@@ -51,6 +53,12 @@ from tak.core.xlsx_registry import (
 )
 from tak.db import init_db
 from tak.paths import get_app_root, get_db_path, get_projects_dir, get_static_dir
+from tak.settings import (
+    load_settings,
+    merge_settings_update,
+    save_settings,
+    settings_to_public_dict,
+)
 
 
 class ProjectCreateRequest(BaseModel):
@@ -129,6 +137,26 @@ class HistoryUpdateRequest(BaseModel):
     notes: str | None = None
 
 
+class ProspectingSearchRequest(BaseModel):
+    trade_code: str = ""
+    trade_name: str = ""
+    scope: str = ""
+    voivodeship: str = ""
+    city: str = ""
+    company_profile: str = "dowolny"
+    sources: list[str] = Field(
+        default_factory=lambda: ["web_direct", "b2b_directories", "krs_registries"]
+    )
+    use_ai: bool = True
+
+
+class ProspectingEnrichRequest(BaseModel):
+    url: str = ""
+    nip: str = ""
+    krs: str = ""
+    verify_registry: bool = True
+
+
 def _safe_filename(name: str) -> str:
     cleaned = Path(name).name
     if not cleaned or cleaned in {".", ".."} or "/" in cleaned or "\\" in cleaned:
@@ -140,6 +168,7 @@ def create_app(
     app_root: Path | None = None,
     registry_client: RegistryClient | None = None,
     shutdown_callback: Callable[[], None] | None = None,
+    web_prospector: WebProspector | None = None,
 ) -> FastAPI:
     root = app_root.resolve() if app_root is not None else get_app_root()
     db_path = get_db_path(root)
@@ -148,6 +177,7 @@ def create_app(
 
     contractor_svc = ContractorService(db_path)
     reg_client = registry_client or RegistryClient(db_path=db_path)
+    prospector = web_prospector or WebProspector(db_path=db_path, registry_client=reg_client)
 
     app = FastAPI(title="TAK – Tajny Agent Kontrahentów", version="0.1.0")
     static_dir = get_static_dir()
@@ -703,5 +733,69 @@ def create_app(
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # ── Settings & Web Prospector (AI Harness) ─────────────────────────────
+
+    @app.get("/api/settings")
+    def get_app_settings() -> dict[str, Any]:
+        return settings_to_public_dict(load_settings(root))
+
+    @app.put("/api/settings")
+    def update_app_settings(payload: dict[str, Any]) -> dict[str, Any]:
+        current = load_settings(root)
+        try:
+            updated = merge_settings_update(current, payload)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        save_settings(root, updated)
+        return settings_to_public_dict(updated)
+
+    @app.post("/api/settings/test-ai")
+    def test_app_ai_settings(payload: dict[str, Any]) -> dict[str, Any]:
+        current = load_settings(root)
+        try:
+            merged = merge_settings_update(current, {"ai": {**payload, "enabled": True}})
+            return test_ai_connection(merged.ai, http_client=prospector.http_client)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/prospecting/search")
+    def prospecting_search(payload: ProspectingSearchRequest) -> dict[str, Any]:
+        current = load_settings(root)
+        valid_sources = [
+            s
+            for s in payload.sources
+            if s in {"web_direct", "b2b_directories", "krs_registries"}
+        ]
+        brief = ProspectionBrief(
+            trade_code=payload.trade_code,
+            trade_name=payload.trade_name,
+            scope=payload.scope,
+            voivodeship=payload.voivodeship,
+            city=payload.city,
+            company_profile=payload.company_profile,
+            sources=valid_sources or ["web_direct", "b2b_directories", "krs_registries"],  # type: ignore[arg-type]
+            use_ai=payload.use_ai,
+        )
+        return prospector.search(brief, settings=current)
+
+    @app.post("/api/prospecting/enrich")
+    def prospecting_enrich(payload: ProspectingEnrichRequest) -> dict[str, Any]:
+        try:
+            return prospector.enrich_candidate(
+                url=payload.url,
+                nip=payload.nip,
+                krs=payload.krs,
+                verify_registry=payload.verify_registry,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/prospecting/import-candidate")
+    def prospecting_import_candidate(payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return prospector.import_candidate(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return app
