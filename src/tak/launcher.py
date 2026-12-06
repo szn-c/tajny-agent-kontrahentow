@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import os
 import shutil
@@ -86,13 +87,34 @@ def open_desktop_window(url: str) -> None:
     webbrowser.open(url)
 
 
+class _NullStream(io.TextIOBase):
+    """No-op text stream for windowed (console=False) builds where stdio is None."""
+
+    encoding = "utf-8"
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, s: str) -> int:
+        return len(s)
+
+    def flush(self) -> None:
+        return None
+
+    def isatty(self) -> bool:
+        return False
+
+
 def configure_launcher_logging(app_root: Path) -> Path:
     """Redirect None stdio in windowed Windows builds and configure rotating file logging."""
     log_path = get_data_dir(app_root) / "tak.log"
+    stderr_is_real_tty = sys.stderr is not None and bool(
+        getattr(sys.stderr, "isatty", lambda: False)()
+    )
     if sys.stdout is None:
-        sys.stdout = Path(os.devnull).open("w", encoding="utf-8")
+        sys.stdout = _NullStream()
     if sys.stderr is None:
-        sys.stderr = Path(os.devnull).open("w", encoding="utf-8")
+        sys.stderr = _NullStream()
 
     root_logger = logging.getLogger()
     resolved_target = log_path.resolve()
@@ -115,7 +137,7 @@ def configure_launcher_logging(app_root: Path) -> Path:
         file_handler.setFormatter(formatter)
         root_logger.addHandler(file_handler)
 
-        if sys.stderr is not None and getattr(sys.stderr, "isatty", lambda: False)():
+        if stderr_is_real_tty:
             stream_handler = logging.StreamHandler(sys.stderr)
             stream_handler.setFormatter(formatter)
             root_logger.addHandler(stream_handler)
