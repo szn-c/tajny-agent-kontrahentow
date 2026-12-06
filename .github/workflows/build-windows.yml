@@ -20,6 +20,58 @@ jobs:
           python -m pip install -e ".[dev]"
       - name: Build TAK.exe portable (--onedir)
         run: pyinstaller --noconfirm --clean packaging/tak.spec
+      - name: Smoke test TAK.exe (console=False)
+        shell: pwsh
+        run: |
+          $smokeRoot = Join-Path $env:RUNNER_TEMP "tak-smoke"
+          New-Item -ItemType Directory -Path $smokeRoot -Force | Out-Null
+          $env:TAK_HOME = $smokeRoot
+          $proc = Start-Process -FilePath "dist\TAK\TAK.exe" -ArgumentList "--no-browser", "--port", "18765" -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              if ($proc.HasExited) {
+                throw "TAK.exe zakonczyl sie przedwczesnie z kodem $($proc.ExitCode)"
+              }
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/health" -TimeoutSec 2
+                if ($health.status -eq "ok") {
+                  $ready = $true
+                  break
+                }
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $ready) {
+              throw "TAK.exe nie uruchomil serwera na 127.0.0.1:18765 w ciagu 20s"
+            }
+            $index = Invoke-WebRequest -Uri "http://127.0.0.1:18765/" -UseBasicParsing -TimeoutSec 5
+            if ($index.StatusCode -ne 200 -or $index.Content -notmatch "Tajny Agent") {
+              throw "Nieoczekiwana odpowiedz strony glownej: $($index.StatusCode)"
+            }
+            $trades = Invoke-WebRequest -Uri "http://127.0.0.1:18765/api/trades" -UseBasicParsing -TimeoutSec 5
+            if ($trades.StatusCode -ne 200) {
+              throw "Nieoczekiwany status /api/trades: $($trades.StatusCode)"
+            }
+            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18765/api/shutdown" -TimeoutSec 5 | Out-Null
+            if (-not $proc.WaitForExit(10000)) {
+              throw "TAK.exe nie zamknal sie poprawnie po /api/shutdown"
+            }
+            if ($proc.ExitCode -ne 0) {
+              throw "TAK.exe zakonczyl sie z kodem $($proc.ExitCode)"
+            }
+          } catch {
+            $logFile = Join-Path $smokeRoot "data\tak.log"
+            if (Test-Path $logFile) {
+              Write-Host "=== tak.log ==="
+              Get-Content $logFile
+            }
+            if (-not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            }
+            throw
+          }
       - name: Zip portable distribution
         shell: pwsh
         run: Compress-Archive -Path dist/TAK/* -DestinationPath TAK-windows-portable.zip

@@ -194,9 +194,11 @@ def verify_with_windows_signedcms(sig_bytes: bytes) -> dict | None:
         )
         proc = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return {
             "ok": proc.returncode == 0 and "WINDOWS_SIGNEDCMS_OK" in proc.stdout,

@@ -22,8 +22,10 @@ Minimalistyczne narzędzie desktopowe dla branży budowlanej (Generalne Wykonaws
 ## Uruchomienie na Windows (bez uprawnień administratora)
 
 ### Opcja A – Gotowa paczka portable (`TAK.exe`)
-1. Pobierz i rozpakuj `TAK-windows-portable.zip` (z zakładki *Actions* / *Releases* na GitHub).
-2. Uruchom `TAK.exe` – aplikacja wystartuje lokalny serwer na `127.0.0.1` i otworzy okno w Edge lub Chrome (`--app`).
+1. Pobierz `TAK-windows-portable.zip` (z zakładki *Actions* / *Releases* na GitHub).
+2. Przed rozpakowaniem kliknij prawym przyciskiem na pobrany plik `.zip` → **Właściwości** → zaznacz **Odblokuj** → **OK** (usuwa blokadę *Mark of the Web* na niepodpisanym `.exe`), a następnie rozpakuj archiwum.
+3. Uruchom `TAK.exe` – aplikacja wystartuje lokalny serwer na `127.0.0.1` i otworzy okno w Edge lub Chrome (`--app`). Jeśli Windows SmartScreen wyświetli komunikat mimo odblokowania archiwum (ponieważ `TAK.exe` nie jest podpisany komercyjnym certyfikatem Code Signing), wybierz **Więcej informacji** → **Uruchom mimo to**.
+4. Log diagnostyczny zapisywany jest w `data/tak.log`.
 
 ### Opcja B – Uruchomienie z kodu (`Uruchom_TAK.bat`)
 Wymagany Python 3.12+ (zainstalowany bez uprawnień admina):

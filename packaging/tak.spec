@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
@@ -14,9 +15,13 @@ a = Analysis(
         "uvicorn.logging",
         "uvicorn.loops",
         "uvicorn.loops.auto",
+        "uvicorn.loops.asyncio",
         "uvicorn.protocols",
         "uvicorn.protocols.http",
         "uvicorn.protocols.http.auto",
+        "uvicorn.protocols.http.h11_impl",
+        "uvicorn.protocols.websockets",
+        "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan",
         "uvicorn.lifespan.on",
         "olefile",
@@ -29,6 +34,7 @@ a = Analysis(
         "httpx",
         "pydantic",
         "multipart",
+        "python_multipart",
     ],
     hookspath=[],
     hooksconfig={},
@@ -47,15 +53,16 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
+    version=str(ROOT / "packaging" / "version_info.txt") if sys.platform == "win32" else None,
 )
 coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name="TAK",
 )

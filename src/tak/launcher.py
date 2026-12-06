@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import shutil
 import socket
@@ -12,11 +13,13 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
-from tak.paths import get_app_root
+from tak.paths import get_app_root, get_data_dir
 from tak.web.app import create_app
 
 
@@ -73,6 +76,7 @@ def open_desktop_window(url: str) -> None:
         try:
             subprocess.Popen(
                 [browser_exe, f"--app={url}", "--new-window"],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -80,6 +84,63 @@ def open_desktop_window(url: str) -> None:
         except OSError:
             pass
     webbrowser.open(url)
+
+
+def configure_launcher_logging(app_root: Path) -> Path:
+    """Redirect None stdio in windowed Windows builds and configure rotating file logging."""
+    log_path = get_data_dir(app_root) / "tak.log"
+    if sys.stdout is None:
+        sys.stdout = Path(os.devnull).open("w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = Path(os.devnull).open("w", encoding="utf-8")
+
+    root_logger = logging.getLogger()
+    resolved_target = log_path.resolve()
+    has_file_handler = any(
+        isinstance(handler, RotatingFileHandler)
+        and Path(handler.baseFilename).resolve() == resolved_target
+        for handler in root_logger.handlers
+    )
+    if not has_file_handler:
+        formatter = logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+        file_handler = RotatingFileHandler(
+            log_path,
+            maxBytes=2 * 1024 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
+        file_handler.setFormatter(formatter)
+        root_logger.addHandler(file_handler)
+
+        if sys.stderr is not None and getattr(sys.stderr, "isatty", lambda: False)():
+            stream_handler = logging.StreamHandler(sys.stderr)
+            stream_handler.setFormatter(formatter)
+            root_logger.addHandler(stream_handler)
+
+    if root_logger.level == logging.NOTSET or root_logger.level > logging.INFO:
+        root_logger.setLevel(logging.INFO)
+
+    return log_path
+
+
+def build_uvicorn_config(app: Any, port: int, host: str = "127.0.0.1") -> uvicorn.Config:
+    """Build a uvicorn Config safe for PyInstaller console=False builds (no isatty formatter)."""
+    return uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="warning",
+        log_config=None,
+        use_colors=False,
+        access_log=False,
+        loop="asyncio",
+        http="h11",
+        ws="none",
+        lifespan="on",
+    )
 
 
 def _wait_and_open(url: str, no_browser: bool) -> None:
@@ -102,25 +163,34 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-browser", action="store_true", help="Nie otwieraj automatycznie okna")
     args = parser.parse_args(argv)
 
-    port = find_free_port(preferred=args.port, host="127.0.0.1")
-    url = f"http://127.0.0.1:{port}"
-    server_ref: dict[str, uvicorn.Server] = {}
+    app_root = get_app_root()
+    configure_launcher_logging(app_root)
+    logger = logging.getLogger("tak.launcher")
 
-    def request_shutdown() -> None:
-        srv = server_ref.get("server")
-        if srv is not None:
-            srv.should_exit = True
+    try:
+        port = find_free_port(preferred=args.port, host="127.0.0.1")
+        url = f"http://127.0.0.1:{port}"
+        server_ref: dict[str, uvicorn.Server] = {}
 
-    app = create_app(app_root=get_app_root(), shutdown_callback=request_shutdown)
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    server_ref["server"] = server
+        def request_shutdown() -> None:
+            srv = server_ref.get("server")
+            if srv is not None:
+                srv.should_exit = True
 
-    opener = threading.Thread(target=_wait_and_open, args=(url, args.no_browser), daemon=True)
-    opener.start()
+        app = create_app(app_root=app_root, shutdown_callback=request_shutdown)
+        config = build_uvicorn_config(app, port=port, host="127.0.0.1")
+        server = uvicorn.Server(config)
+        server_ref["server"] = server
 
-    print(f"TAK uruchomiony lokalnie pod adresem: {url}")
-    server.run()
+        opener = threading.Thread(target=_wait_and_open, args=(url, args.no_browser), daemon=True)
+        opener.start()
+
+        logger.info("TAK uruchomiony lokalnie pod adresem: %s", url)
+        print(f"TAK uruchomiony lokalnie pod adresem: {url}")
+        server.run()
+    except Exception:
+        logger.exception("Krytyczny błąd uruchomienia TAK")
+        raise
 
 
 if __name__ == "__main__":

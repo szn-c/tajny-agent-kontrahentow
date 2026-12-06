@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+import sys
 from email.message import EmailMessage
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import httpx
@@ -10,7 +13,12 @@ from fastapi.testclient import TestClient
 from test_pades_and_nda_gate import _build_signed_pdf, _generate_self_signed_rsa
 
 from tak.core.registry_client import RegistryClient
-from tak.launcher import find_app_browser, find_free_port
+from tak.launcher import (
+    build_uvicorn_config,
+    configure_launcher_logging,
+    find_app_browser,
+    find_free_port,
+)
 from tak.web.app import create_app
 
 
@@ -242,3 +250,41 @@ def test_launcher_port_and_browser_detection(monkeypatch) -> None:
         lambda name: "C:\\Edge\\msedge.exe" if name == "msedge" else None,
     )
     assert find_app_browser() == "C:\\Edge\\msedge.exe"
+
+
+def test_launcher_windowed_mode_without_stdio(monkeypatch, tmp_app_root: Path) -> None:
+    app = create_app(app_root=tmp_app_root)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+
+    log_path: Path | None = None
+    try:
+        # Must succeed even while sys.stdout and sys.stderr are None (console=False)
+        cfg = build_uvicorn_config(app, port=0)
+        cfg.load()
+        assert cfg.loaded is True
+
+        log_path = configure_launcher_logging(tmp_app_root)
+        assert sys.stdout is not None and sys.stdout.isatty() is False
+        assert sys.stderr is not None and sys.stderr.isatty() is False
+        assert log_path == tmp_app_root / "data" / "tak.log"
+
+        logging.getLogger("tak.test").info("windowed-smoke-ok")
+        for handler in logging.getLogger().handlers:
+            handler.flush()
+        assert "windowed-smoke-ok" in log_path.read_text(encoding="utf-8")
+    finally:
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.close()
+        if log_path is not None:
+            resolved_log = log_path.resolve()
+            root_logger = logging.getLogger()
+            for handler in list(root_logger.handlers):
+                if (
+                    isinstance(handler, RotatingFileHandler)
+                    and Path(handler.baseFilename).resolve() == resolved_log
+                ):
+                    root_logger.removeHandler(handler)
+                    handler.close()
+
