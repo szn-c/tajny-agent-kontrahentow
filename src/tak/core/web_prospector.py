@@ -5,8 +5,11 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import random
 import re
 import socket
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse
@@ -384,6 +387,53 @@ def _validate_public_http_url(url: str, resolve_dns: bool = True) -> str:
     return raw
 
 
+_DDG_BLOCK_MARKERS: tuple[str, ...] = (
+    "anomaly-modal",
+    "challenge-form",
+    "bots use duckduckgo",
+    "cc=botnet",
+)
+
+
+def _assert_ddg_not_blocked(resp: httpx.Response, variant: str) -> None:
+    if resp.status_code == 202:
+        raise RuntimeError(
+            f"DuckDuckGo {variant} zablokował zapytanie (HTTP 202 / CAPTCHA)."
+        )
+    resp.raise_for_status()
+    lowered = resp.text.lower()
+    if any(marker in lowered for marker in _DDG_BLOCK_MARKERS):
+        raise RuntimeError(
+            f"DuckDuckGo {variant} zwrócił stronę weryfikacji anty-bot (CAPTCHA)."
+        )
+
+
+def search_ddgs(
+    query: str, limit: int = 10, region: str = "pl-pl"
+) -> list[dict[str, str]]:
+    from ddgs import DDGS
+
+    raw_items = DDGS(timeout=12).text(
+        query,
+        region=region,
+        max_results=limit,
+        backend="auto",
+    )
+    results: list[dict[str, str]] = []
+    for item in raw_items or []:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("href") or item.get("url") or item.get("link") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            continue
+        title = " ".join(str(item.get("title") or "").split())
+        snippet = " ".join(str(item.get("body") or item.get("snippet") or "").split())
+        results.append({"title": title, "url": url, "snippet": snippet})
+        if len(results) >= limit:
+            break
+    return results
+
+
 def search_duckduckgo_html(
     query: str, client: httpx.Client, limit: int = 10
 ) -> list[dict[str, str]]:
@@ -391,7 +441,7 @@ def search_duckduckgo_html(
         "https://html.duckduckgo.com/html/",
         data={"q": query, "kl": "pl-pl"},
     )
-    resp.raise_for_status()
+    _assert_ddg_not_blocked(resp, "HTML")
     doc = lhtml.fromstring(resp.text)
     nodes = doc.xpath(
         '//div[contains(concat(" ", normalize-space(@class), " "), " results_links ") '
@@ -421,7 +471,7 @@ def search_duckduckgo_lite(
         "https://lite.duckduckgo.com/lite/",
         data={"q": query, "kl": "pl-pl"},
     )
-    resp.raise_for_status()
+    _assert_ddg_not_blocked(resp, "Lite")
     doc = lhtml.fromstring(resp.text)
     anchors = doc.xpath('//a[contains(@class, "result-link")]')
     snippets = doc.xpath('//td[contains(@class, "result-snippet")]')
@@ -645,12 +695,14 @@ class WebProspector:
         db_path: Path,
         registry_client: RegistryClient | None = None,
         http_client: httpx.Client | None = None,
+        ddgs_fn: Callable[..., list[dict[str, str]]] | None = None,
     ) -> None:
         self.db_path = db_path
         init_db(db_path)
         self.registry_client = registry_client or RegistryClient(db_path=db_path)
         self.contractor_svc = ContractorService(db_path)
         self.http_client = http_client
+        self.ddgs_fn = ddgs_fn
         self.harness = ContractorSearchHarness(http_client=http_client)
 
     def _make_client(self, timeout: float = 10.0) -> tuple[httpx.Client, bool]:
@@ -775,14 +827,23 @@ class WebProspector:
                 rows = search_serper(query, settings.search.serper_api_key, client, limit=limit)
                 return rows, "serper_google", warnings
             except Exception as exc:
-                warnings.append(f"Serper API błąd ({exc}) – użyto DuckDuckGo.")
+                warnings.append(f"Serper API błąd ({exc}) – próba bezpłatnej wyszukiwarki.")
 
         if settings.search.brave_api_key:
             try:
                 rows = search_brave(query, settings.search.brave_api_key, client, limit=limit)
                 return rows, "brave_search", warnings
             except Exception as exc:
-                warnings.append(f"Brave Search błąd ({exc}) – użyto DuckDuckGo.")
+                warnings.append(f"Brave Search błąd ({exc}) – próba bezpłatnej wyszukiwarki.")
+
+        if self.ddgs_fn is not None or self.http_client is None:
+            fn = self.ddgs_fn or search_ddgs
+            try:
+                rows = fn(query, limit=limit, region="pl-pl")
+                if rows:
+                    return rows, "ddgs", warnings
+            except Exception as exc:
+                warnings.append(f"Silnik DDGS niedostępny ({exc}) – próba DuckDuckGo HTML.")
 
         try:
             rows = search_duckduckgo_html(query, client, limit=limit)
@@ -793,7 +854,9 @@ class WebProspector:
 
         try:
             rows = search_duckduckgo_lite(query, client, limit=limit)
-            return rows, "duckduckgo_lite", warnings
+            if rows:
+                return rows, "duckduckgo_lite", warnings
+            return [], "unavailable", warnings
         except Exception as exc:
             warnings.append(f"Wyszukiwarka DuckDuckGo Lite niedostępna ({exc}).")
             return [], "unavailable", warnings
@@ -811,9 +874,17 @@ class WebProspector:
         raw_hits: list[dict[str, Any]] = []
         providers_used: list[str] = []
         queries_executed: list[dict[str, Any]] = []
+        uses_paid_api = bool(cfg.search.serper_api_key or cfg.search.brave_api_key)
 
         try:
-            for planned in plan.queries:
+            for idx, planned in enumerate(plan.queries):
+                if (
+                    idx > 0
+                    and self.http_client is None
+                    and self.ddgs_fn is None
+                    and not uses_paid_api
+                ):
+                    time.sleep(random.uniform(0.7, 1.4))
                 rows, prov, q_warn = self._run_query(planned.query, cfg, client)
                 warnings.extend(q_warn)
                 if prov != "unavailable" and prov not in providers_used:

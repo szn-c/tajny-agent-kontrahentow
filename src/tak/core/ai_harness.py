@@ -16,8 +16,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "ZEM-01": {
         "name": "Roboty ziemne i makroniwelacja",
         "synonyms": [
-            "roboty ziemne wykopy niwelacja terenu",
-            "makroniwelacja wymiana gruntu wywóz ziemi",
+            "roboty ziemne",
+            "wykopy niwelacja terenu",
         ],
         "pkd_codes": ["43.12.Z", "43.11.Z"],
         "keywords": [
@@ -33,8 +33,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "GEO-01": {
         "name": "Geotechnika i fundamenty specjalne",
         "synonyms": [
-            "roboty geotechniczne palowanie ściany szczelinowe",
-            "fundamenty specjalne mikropale kolumny jet grouting",
+            "roboty geotechniczne",
+            "palowanie fundamenty specjalne",
         ],
         "pkd_codes": ["43.99.Z", "42.99.Z", "43.13.Z"],
         "keywords": [
@@ -52,8 +52,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "KON-01": {
         "name": "Konstrukcja żelbetowa (monolityczna i prefabrykowana)",
         "synonyms": [
-            "konstrukcje żelbetowe stan surowy wykonawca",
-            "roboty żelbetowe szalunki zbrojenie betonowanie",
+            "konstrukcje żelbetowe",
+            "roboty żelbetowe stan surowy",
         ],
         "pkd_codes": ["41.20.Z", "43.99.Z"],
         "keywords": [
@@ -72,8 +72,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "STA-01": {
         "name": "Konstrukcje stalowe i obudowy hal",
         "synonyms": [
-            "konstrukcje stalowe montaż hal płyta warstwowa",
-            "wytwórnia konstrukcji stalowych wykonawca",
+            "konstrukcje stalowe",
+            "montaż hal stalowych",
         ],
         "pkd_codes": ["25.11.Z", "43.99.Z", "41.20.Z"],
         "keywords": [
@@ -89,8 +89,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "MUR-01": {
         "name": "Roboty murowe i działowe",
         "synonyms": [
-            "roboty murowe murowanie silka porotherm",
-            "ściany murowane działowe stan surowy wykonawca",
+            "roboty murowe",
+            "murowanie stan surowy",
         ],
         "pkd_codes": ["43.99.Z", "41.20.Z"],
         "keywords": [
@@ -106,8 +106,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "DAC-01": {
         "name": "Dachy, pokrycia i hydroizolacje",
         "synonyms": [
-            "dachy płaskie papa membrana PVC hydroizolacje",
-            "pokrycia dachowe blacha trapezowa wykonawca",
+            "firmy dekarskie",
+            "dachy płaskie hydroizolacje",
         ],
         "pkd_codes": ["43.91.Z", "43.99.Z"],
         "keywords": [
@@ -124,8 +124,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "ELE-01": {
         "name": "Elewacje, fasady i ślusarka otworowa",
         "synonyms": [
-            "elewacje ocieplenia ETICS fasady wentylowane",
-            "stolarka aluminiowa fasady aluminiowe montaż",
+            "elewacje fasady",
+            "stolarka aluminiowa montaż",
         ],
         "pkd_codes": ["43.39.Z", "43.32.Z", "43.99.Z"],
         "keywords": [
@@ -142,8 +142,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "WYK-01": {
         "name": "Roboty wykończeniowe, posadzki, sufity",
         "synonyms": [
-            "posadzki przemysłowe jastrychy wykonawca",
-            "zabudowy g-k sufity podwieszane wykończeniowe",
+            "posadzki przemysłowe",
+            "roboty wykończeniowe g-k",
         ],
         "pkd_codes": ["43.33.Z", "43.31.Z", "43.34.Z", "43.39.Z"],
         "keywords": [
@@ -161,8 +161,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "SAN-01": {
         "name": "Instalacje sanitarne, wod-kan i HVAC",
         "synonyms": [
-            "instalacje sanitarne HVAC wentylacja klimatyzacja wykonawca",
-            "instalacje wod-kan c.o. kotłownie przemysłowe",
+            "instalacje sanitarne",
+            "instalacje HVAC wentylacja",
         ],
         "pkd_codes": ["43.22.Z"],
         "keywords": [
@@ -179,8 +179,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "ELK-01": {
         "name": "Instalacje elektryczne SN/nN i oświetlenie",
         "synonyms": [
-            "instalacje elektryczne SN nN rozdzielnice wykonawca",
-            "roboty elektryczne oświetlenie przemysłowe stacje trafo",
+            "instalacje elektryczne",
+            "roboty elektryczne SN nN",
         ],
         "pkd_codes": ["43.21.Z"],
         "keywords": [
@@ -197,8 +197,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "TEL-01": {
         "name": "Teletechnika, SSP, SSWiN i BMS",
         "synonyms": [
-            "instalacje niskoprądowe teletechnika SSP SSWiN BMS",
-            "systemy sygnalizacji pożaru CCTV kontrola dostępu wykonawca",
+            "instalacje niskoprądowe",
+            "teletechnika SSP BMS",
         ],
         "pkd_codes": ["43.21.Z", "80.20.Z"],
         "keywords": [
@@ -216,8 +216,8 @@ TRADE_INTELLIGENCE: dict[str, dict[str, Any]] = {
     "DRO-01": {
         "name": "Drogi, sieci zewnętrzne i zagospodarowanie terenu",
         "synonyms": [
-            "roboty drogowe nawierzchnie asfaltowe kostka brukowa",
-            "sieci zewnętrzne kanalizacja deszczowa wodociągowa",
+            "roboty drogowe",
+            "sieci zewnętrzne kanalizacja",
         ],
         "pkd_codes": ["42.11.Z", "42.21.Z", "43.12.Z"],
         "keywords": [
@@ -555,8 +555,7 @@ class ContractorSearchHarness:
         city_clean = (brief.city or "").strip()
         woj_clean = (brief.voivodeship or "").strip().lower()
 
-        region_terms = [p for p in (city_clean, woj_clean) if p]
-        region_str = " ".join(region_terms) if region_terms else "Polska"
+        primary_region = city_clean or woj_clean or "Polska"
 
         primary_synonym = (
             trade_info["synonyms"][0] if trade_info["synonyms"] else trade_info["name"]
@@ -566,13 +565,15 @@ class ContractorSearchHarness:
             if len(trade_info["synonyms"]) > 1
             else primary_synonym
         )
-        core_phrase = scope_clean or primary_synonym
+        scope_words = [w for w in re.split(r"[\s,;/]+", scope_clean) if w]
+        short_scope = " ".join(scope_words[:4])
+        core_phrase = short_scope or primary_synonym
 
         profile_hint = ""
         if brief.company_profile == "spolka_krs":
             profile_hint = '"sp. z o.o."'
         elif brief.company_profile == "duzy_wykonawca":
-            profile_hint = "realizacje generalny wykonawca"
+            profile_hint = "realizacje"
 
         enabled_sources: list[SourceBucket] = list(
             dict.fromkeys(brief.sources or ["web_direct", "b2b_directories", "krs_registries"])
@@ -580,9 +581,7 @@ class ContractorSearchHarness:
 
         queries: list[PlannedQuery] = []
         if "web_direct" in enabled_sources:
-            q1_parts = [core_phrase, region_str, "wykonawca"]
-            if profile_hint:
-                q1_parts.append(profile_hint)
+            q1_parts = [core_phrase, primary_region, "wykonawca", profile_hint]
             queries.append(
                 PlannedQuery(
                     query=" ".join(p for p in q1_parts if p),
@@ -590,49 +589,37 @@ class ContractorSearchHarness:
                     label="Strony własne wykonawców (zapytanie główne)",
                 )
             )
-            if scope_clean or secondary_synonym != core_phrase:
-                alt_term = (
-                    f"{secondary_synonym} {scope_clean}".strip()
-                    if scope_clean
-                    else secondary_synonym
-                )
+            if secondary_synonym != core_phrase:
                 queries.append(
                     PlannedQuery(
-                        query=f"{alt_term} {region_str} podwykonawca kontakt",
+                        query=f"{secondary_synonym} {primary_region} podwykonawca",
                         source_bucket="web_direct",
                         label="Strony własne wykonawców (synonimy branżowe)",
                     )
                 )
 
         if "b2b_directories" in enabled_sources:
-            b2b_sites = (
-                "(site:aleo.com/pl/firma OR site:pkt.pl/firma "
-                "OR site:firmy.net OR site:panoramafirm.pl OR site:oferteo.pl/firma)"
-            )
             queries.append(
                 PlannedQuery(
-                    query=f"{b2b_sites} {core_phrase} {region_str}",
+                    query=f"(site:panoramafirm.pl OR site:aleo.com) {core_phrase} {primary_region}",
                     source_bucket="b2b_directories",
-                    label="Katalogi B2B i portale budowlane",
+                    label="Katalogi B2B (Panorama Firm, ALEO)",
                 )
             )
 
         if "krs_registries" in enabled_sources:
             queries.append(
                 PlannedQuery(
-                    query=(
-                        "(site:rejestr.io/krs OR site:bizraport.pl/krs) "
-                        f"{core_phrase} {region_str}"
-                    ),
+                    query=f"site:rejestr.io/krs {core_phrase} {primary_region}",
                     source_bucket="krs_registries",
-                    label="Profile spółek KRS / NIP (Rejestr.io, Bizraport)",
+                    label="Profile spółek KRS / NIP (Rejestr.io)",
                 )
             )
 
         if not queries:
             queries.append(
                 PlannedQuery(
-                    query=f"{core_phrase} {region_str} wykonawca budowlany",
+                    query=f"{core_phrase} {primary_region} wykonawca",
                     source_bucket="web_direct",
                     label="Strony własne wykonawców",
                 )
@@ -648,7 +635,7 @@ class ContractorSearchHarness:
 
         notes = (
             f"Strategia domenowa TAK dla branży „{trade_info['name']}” "
-            f"(obszar: {region_str}, PKD: {', '.join(trade_info.get('pkd_codes', []))})."
+            f"(obszar: {primary_region}, PKD: {', '.join(trade_info.get('pkd_codes', []))})."
         )
         return SearchPlan(
             engine_mode="smart_rules",
@@ -674,12 +661,12 @@ class ContractorSearchHarness:
 
         system_prompt = (
             "Jesteś starszym inżynierem ofertowania i specjalistą ds. zakupów w polskim "
-            "Generalnym Wykonawstwie. Tworzysz precyzyjne zapytania do wyszukiwarki internetowej "
-            "w celu znalezienia realnych firm podwykonawczych w Polsce. "
+            "Generalnym Wykonawstwie. Tworzysz zwięzłe zapytania (3–5 słów) do wyszukiwarki "
+            "internetowej w celu znalezienia realnych firm podwykonawczych w Polsce. "
             "Nie wymyślaj nazw firm. Zwracaj wyłącznie JSON."
         )
         user_prompt = (
-            f"Przygotuj maksymalnie {max_queries} zapytań wyszukiwania (po polsku) dla:\n"
+            f"Przygotuj maksymalnie {max_queries} zwięzłych zapytań wyszukiwania (po polsku) dla:\n"
             f"- Branża: {trade_info['name']} (kod: {trade_info.get('code') or 'brak'})\n"
             f"- Szczegółowy zakres / technologia: {brief.scope or 'pełny zakres branży'}\n"
             f"- Miasto / powiat: {brief.city or 'brak'}\n"
@@ -687,10 +674,10 @@ class ContractorSearchHarness:
             f"- Preferowany profil firmy: {brief.company_profile}\n"
             f"- Dozwolone koszyki źródeł (source_bucket): {', '.join(allowed_buckets)}\n\n"
             "Zasady:\n"
-            "1. Dla `b2b_directories` użyj operatorów `site:aleo.com/pl/firma OR site:pkt.pl/firma "
-            "OR site:firmy.net OR site:panoramafirm.pl`.\n"
-            "2. Dla `krs_registries` użyj `site:rejestr.io/krs OR site:bizraport.pl/krs`.\n"
-            "3. Unikaj słów dających ogłoszenia o pracę lub zlecenia prywatne (nie 'zlecę').\n"
+            "1. Dla `b2b_directories` użyj operatora `site:panoramafirm.pl OR site:aleo.com`.\n"
+            "2. Dla `krs_registries` użyj `site:rejestr.io/krs`.\n"
+            "3. Twórz krótkie zapytania (3–5 słów), nie łącz jednocześnie miasta i województwa, "
+            "unikaj słów dających ogłoszenia prywatne (nie 'zlecę').\n"
             "4. Zwróć JSON o strukturze:\n"
             '{"strategy_notes": "krótkie uzasadnienie doboru fraz", '
             '"match_keywords": ["fraza1", "fraza2"], '

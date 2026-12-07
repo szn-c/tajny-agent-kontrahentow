@@ -10,10 +10,19 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from tak.core.ai_harness import ContractorSearchHarness, ProspectionBrief
+from tak.core.ai_harness import (
+    TRADE_INTELLIGENCE,
+    ContractorSearchHarness,
+    ProspectionBrief,
+)
 from tak.core.contractor_service import ContractorService
 from tak.core.registry_client import RegistryClient
-from tak.core.web_prospector import WebProspector
+from tak.core.web_prospector import (
+    WebProspector,
+    search_ddgs,
+    search_duckduckgo_html,
+    search_duckduckgo_lite,
+)
 from tak.db import init_db
 from tak.settings import AiSettings, AppSettings, SearchSettings
 from tak.web.app import create_app
@@ -628,3 +637,177 @@ def test_prospecting_web_api_end_to_end(tmp_app_root: Path) -> None:
     assert len(listed) == 1
     assert listed[0]["website"] == "https://zelbet-pro.pl/"
     assert listed[0]["contacts"][0]["email"] == "oferty@zelbet-pro.pl"
+
+
+def test_ddg_http_202_and_captcha_raise_and_surface_warnings(tmp_path: Path) -> None:
+    db_path = tmp_path / "tak.db"
+    init_db(db_path)
+
+    def blocked_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "html.duckduckgo.com":
+            return httpx.Response(202, text="<html><body>Rate limited</body></html>")
+        if request.url.host == "lite.duckduckgo.com":
+            return httpx.Response(
+                200,
+                text='<div class="anomaly-modal">Bots use DuckDuckGo too</div>',
+            )
+        return httpx.Response(404)
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(blocked_handler))
+
+    with pytest.raises(RuntimeError, match="202"):
+        search_duckduckgo_html("dachy płaskie Poznań", mock_client)
+
+    with pytest.raises(RuntimeError, match="CAPTCHA"):
+        search_duckduckgo_lite("dachy płaskie Poznań", mock_client)
+
+    prosp = WebProspector(
+        db_path=db_path,
+        registry_client=_make_mock_registry(db_path),
+        http_client=mock_client,
+    )
+    res = prosp.search(
+        ProspectionBrief(
+            trade_code="DAC-01",
+            city="Poznań",
+            sources=["web_direct"],
+            use_ai=False,
+        )
+    )
+    assert res["candidates"] == []
+    assert res["search_provider"] == "brak"
+    assert any("202" in w for w in res["warnings"])
+    assert any("CAPTCHA" in w for w in res["warnings"])
+
+
+def test_build_deterministic_plan_concise_queries_and_single_region() -> None:
+    for code, info in TRADE_INTELLIGENCE.items():
+        for syn in info["synonyms"]:
+            assert len(syn.split()) <= 4, f"{code} synonym too long: {syn}"
+
+    harness = ContractorSearchHarness()
+    plan_city = harness.build_deterministic_plan(
+        ProspectionBrief(
+            trade_code="DAC-01",
+            scope="dachy płaskie membrana PVC papa termozgrzewalna obróbki blacharskie attyki",
+            city="Poznań",
+            voivodeship="wielkopolskie",
+            sources=["web_direct", "b2b_directories", "krs_registries"],
+            use_ai=False,
+        ),
+        max_queries=4,
+    )
+    queries_by_bucket = {q.source_bucket: [] for q in plan_city.queries}
+    for q in plan_city.queries:
+        queries_by_bucket[q.source_bucket].append(q.query)
+        assert "wielkopolskie" not in q.query
+        assert "Poznań" in q.query
+
+    assert "termozgrzewalna" not in queries_by_bucket["web_direct"][0]
+    assert "dachy płaskie membrana PVC" in queries_by_bucket["web_direct"][0]
+    assert queries_by_bucket["b2b_directories"][0].startswith(
+        "(site:panoramafirm.pl OR site:aleo.com) "
+    )
+    assert queries_by_bucket["krs_registries"][0].startswith("site:rejestr.io/krs ")
+
+    plan_woj = harness.build_deterministic_plan(
+        ProspectionBrief(
+            trade_code="KON-01",
+            city="",
+            voivodeship="wielkopolskie",
+            sources=["web_direct"],
+            use_ai=False,
+        ),
+        max_queries=2,
+    )
+    assert all("wielkopolskie" in q.query for q in plan_woj.queries)
+
+
+def test_search_ddgs_mapping_and_prospector_priority(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeDDGS:
+        def __init__(self, timeout: int = 12) -> None:
+            captured["timeout"] = timeout
+
+        def text(self, query: str, **kwargs: object) -> list[dict[str, str]]:
+            captured["query"] = query
+            captured["kwargs"] = kwargs
+            return [
+                {
+                    "title": "  BETON-BUD   Wrocław ",
+                    "href": "https://beton-bud.pl/oferta",
+                    "body": "  Konstrukcje   żelbetowe   Wrocław. ",
+                },
+                {
+                    "title": "Invalid entry",
+                    "href": "javascript:void(0)",
+                    "body": "skip",
+                },
+            ]
+
+    monkeypatch.setattr("ddgs.DDGS", FakeDDGS)
+    mapped = search_ddgs("konstrukcje żelbetowe Wrocław", limit=5, region="pl-pl")
+    assert captured["query"] == "konstrukcje żelbetowe Wrocław"
+    assert captured["kwargs"] == {"region": "pl-pl", "max_results": 5, "backend": "auto"}
+    assert mapped == [
+        {
+            "title": "BETON-BUD Wrocław",
+            "url": "https://beton-bud.pl/oferta",
+            "snippet": "Konstrukcje żelbetowe Wrocław.",
+        }
+    ]
+
+    db_path = tmp_path / "tak.db"
+    init_db(db_path)
+
+    # 1. ddgs_fn succeeds -> provider is 'ddgs' without hitting HTTP mock
+    prosp_ddgs = WebProspector(
+        db_path=db_path,
+        registry_client=_make_mock_registry(db_path),
+        http_client=httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(500))),
+        ddgs_fn=lambda q, limit=10, region="pl-pl": [
+            {
+                "title": "DDGS ŻELBET SP. Z O.O.",
+                "url": "https://ddgs-zelbet.pl/",
+                "snippet": "Roboty żelbetowe Wrocław NIP 5261040828.",
+            }
+        ],
+    )
+    res_ok = prosp_ddgs.search(
+        ProspectionBrief(trade_code="KON-01", city="Wrocław", sources=["web_direct"], use_ai=False)
+    )
+    assert res_ok["search_provider"] == "ddgs"
+    assert res_ok["candidates"][0]["domain"] == "ddgs-zelbet.pl"
+
+    # 2. ddgs_fn fails -> graceful fallback to DDG HTML with warning
+    site_u = quote_plus("https://fallback-zelbet.pl/")
+    fallback_html = f"""
+    <html><body>
+      <div class="result results_links">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg={site_u}">FALLBACK ŻELBET</a>
+        <a class="result__snippet">Konstrukcje żelbetowe Wrocław.</a>
+      </div>
+    </body></html>
+    """
+
+    def failing_ddgs(q: str, limit: int = 10, region: str = "pl-pl") -> list[dict[str, str]]:
+        raise RuntimeError("DDGS timeout")
+
+    prosp_fb = WebProspector(
+        db_path=db_path,
+        registry_client=_make_mock_registry(db_path),
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(lambda req: httpx.Response(200, text=fallback_html))
+        ),
+        ddgs_fn=failing_ddgs,
+    )
+    res_fb = prosp_fb.search(
+        ProspectionBrief(trade_code="KON-01", city="Wrocław", sources=["web_direct"], use_ai=False)
+    )
+    assert res_fb["search_provider"] == "duckduckgo_html"
+    assert any("DDGS niedostępny" in w for w in res_fb["warnings"])
+    assert res_fb["candidates"][0]["domain"] == "fallback-zelbet.pl"
+
